@@ -14,6 +14,15 @@ const bad = (res, msg, code = 400) => res.status(code).json({ error: msg });
 const num = (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
 const str = (v, max = 5000) => (v === undefined || v === null ? null : String(v).trim().slice(0, max) || null);
 const GOALS = ['bajar_peso', 'ganar_musculo', 'resistencia', 'salud', 'rendimiento'];
+const PLACES = ['casa', 'gimnasio', 'ambos'];
+const EQUIPMENT = ['mancuernas', 'banda', 'kettlebell', 'barra_discos', 'banco', 'barra_dominadas', 'colchoneta', 'soga'];
+const place = (v) => (PLACES.includes(v) ? v : null);
+// Acepta un array o un string separado por comas; guarda solo valores conocidos
+const equipmentJson = (v) => {
+  const list = Array.isArray(v) ? v : String(v || '').split(',');
+  return JSON.stringify([...new Set(list.map((x) => String(x).trim()).filter((x) => EQUIPMENT.includes(x)))]);
+};
+const parseEquipment = (u) => (u ? { ...u, equipment: JSON.parse(u.equipment || '[]') } : u);
 
 // Devuelve el id de alumno sobre el que se opera: el propio, o el indicado si es el entrenador
 function studentIdFor(req) {
@@ -31,8 +40,9 @@ api.post('/auth/register', (req, res) => {
   if (password.length < 8) return bad(res, 'La contraseña debe tener al menos 8 caracteres');
   if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) return bad(res, 'Ya existe una cuenta con ese email', 409);
   const goal = GOALS.includes(req.body.goal) ? req.body.goal : null;
-  const id = Number(db.prepare(`INSERT INTO users (name,email,password_hash,role,goal,goal_detail) VALUES (?,?,?, 'student', ?, ?)`)
-    .run(name, email, bcrypt.hashSync(password, 10), goal, str(req.body.goal_detail, 1000)).lastInsertRowid);
+  const id = Number(db.prepare(`INSERT INTO users (name,email,password_hash,role,goal,goal_detail,training_place,equipment) VALUES (?,?,?, 'student', ?,?,?,?)`)
+    .run(name, email, bcrypt.hashSync(password, 10), goal, str(req.body.goal_detail, 1000),
+      place(req.body.training_place), equipmentJson(req.body.equipment)).lastInsertRowid);
   issueToken(res, { id, role: 'student' });
   res.status(201).json({ ok: true });
 });
@@ -49,7 +59,7 @@ api.post('/auth/logout', (_req, res) => { clearToken(res); res.json({ ok: true }
 
 api.get('/me', (req, res) => {
   res.json({
-    user: req.user || null,
+    user: parseEquipment(req.user) || null,
     subscription: req.user?.role === 'student' ? currentSubscription(req.user.id) : null,
     demo_payments: payments.isDemo(),
     // Solo en modo demostración: cuentas de prueba para entrar con un clic
@@ -67,9 +77,11 @@ api.put('/me', requireAuth, (req, res) => {
   }
   const flag = (v) => (v === true || v === 'on' || v === '1' ? 1 : 0);
   db.prepare(`UPDATE users SET name=COALESCE(?,name), goal=?, goal_detail=?, target_weight_kg=?, height_cm=?, birthdate=?, phone=?,
-    notify_email=?, notify_whatsapp=? WHERE id=?`)
+    notify_email=?, notify_whatsapp=?, training_place=?, equipment=? WHERE id=?`)
     .run(str(b.name, 100), goal, str(b.goal_detail, 1000), num(b.target_weight_kg), num(b.height_cm), str(b.birthdate, 10), phone,
-      flag(b.notify_email), flag(b.notify_whatsapp), req.user.id);
+      flag(b.notify_email), flag(b.notify_whatsapp),
+      'training_place' in b ? place(b.training_place) : req.user.training_place,
+      'equipment' in b ? equipmentJson(b.equipment) : req.user.equipment, req.user.id);
   if (b.new_password) {
     if (String(b.new_password).length < 8) return bad(res, 'La contraseña debe tener al menos 8 caracteres');
     db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(String(b.new_password), 10), req.user.id);
@@ -147,7 +159,7 @@ api.get('/dashboard', requireAuth, requireTrainer, (_req, res) => {
 
 api.get('/students', requireAuth, requireTrainer, (_req, res) => {
   res.json(db.prepare(`
-    SELECT u.id, u.name, u.email, u.goal, u.created_at,
+    SELECT u.id, u.name, u.email, u.goal, u.training_place, u.created_at,
       (SELECT MAX(expires_at) FROM subscriptions s WHERE s.user_id=u.id AND s.status='active') AS expires_at,
       (SELECT MAX(date) FROM workout_logs w WHERE w.student_id=u.id) AS last_workout,
       (SELECT weight_kg FROM progress_entries p WHERE p.student_id=u.id AND weight_kg IS NOT NULL ORDER BY date DESC, id DESC LIMIT 1) AS last_weight,
@@ -157,9 +169,10 @@ api.get('/students', requireAuth, requireTrainer, (_req, res) => {
 });
 
 api.get('/students/:id', requireAuth, requireTrainer, (req, res) => {
-  const u = db.prepare(`SELECT id,name,email,goal,goal_detail,target_weight_kg,height_cm,birthdate,phone,created_at FROM users WHERE id=? AND role='student'`).get(num(req.params.id));
+  const u = parseEquipment(db.prepare(`SELECT id,name,email,goal,goal_detail,target_weight_kg,height_cm,birthdate,phone,training_place,equipment,created_at
+    FROM users WHERE id=? AND role='student'`).get(num(req.params.id)));
   if (!u) return bad(res, 'Alumno inexistente', 404);
-  const a = db.prepare(`SELECT a.*, r.name FROM assignments a JOIN routines r ON r.id=a.routine_id WHERE a.student_id=? AND a.active=1`).get(u.id);
+  const a = db.prepare(`SELECT a.*, r.name, r.place FROM assignments a JOIN routines r ON r.id=a.routine_id WHERE a.student_id=? AND a.active=1`).get(u.id);
   res.json({ ...u, subscription: currentSubscription(u.id), assignment: a || null });
 });
 
@@ -176,22 +189,37 @@ api.post('/students/:id/grant', requireAuth, requireTrainer, (req, res) => {
 
 /* ---------- Ejercicios ---------- */
 
+// Nunca se expone el nombre del archivo de video: se sirve por /exercises/:id/video
+const EXERCISE_COLS = `e.id, e.name, e.muscle_group, e.equipment, e.level, e.video_url, e.instructions, e.place, e.home_alternative_id,
+  e.key_points, e.common_mistakes, (e.video_file IS NOT NULL) AS has_video`;
+
 api.get('/exercises', requireAuth, requireSubscription, (_req, res) => {
-  res.json(db.prepare('SELECT * FROM exercises ORDER BY muscle_group, name').all());
+  res.json(db.prepare(`SELECT ${EXERCISE_COLS}, alt.name AS alternative_name FROM exercises e
+    LEFT JOIN exercises alt ON alt.id = e.home_alternative_id ORDER BY e.muscle_group, e.name`).all());
 });
 
 api.post('/exercises', requireAuth, requireTrainer, (req, res) => {
   const b = req.body;
   if (!str(b.name)) return bad(res, 'El nombre es obligatorio');
-  const v = [str(b.name, 120), str(b.muscle_group, 60), str(b.equipment, 60), str(b.level, 30), str(b.video_url, 500), str(b.instructions)];
-  if (b.id) db.prepare(`UPDATE exercises SET name=?,muscle_group=?,equipment=?,level=?,video_url=?,instructions=? WHERE id=?`).run(...v, num(b.id));
-  else db.prepare(`INSERT INTO exercises (name,muscle_group,equipment,level,video_url,instructions) VALUES (?,?,?,?,?,?)`).run(...v);
-  res.json({ ok: true });
+  const videoUrl = str(b.video_url, 500);
+  if (videoUrl && !/^https?:\/\//i.test(videoUrl)) return bad(res, 'El link del video debe empezar con https://');
+  let alt = num(b.home_alternative_id);
+  if (alt && (alt === num(b.id) || !db.prepare('SELECT 1 FROM exercises WHERE id=?').get(alt))) alt = null;
+  const v = [str(b.name, 120), str(b.muscle_group, 60), str(b.equipment, 60), str(b.level, 30), videoUrl, str(b.instructions),
+    place(b.place) || 'ambos', alt, str(b.key_points, 2000), str(b.common_mistakes, 2000)];
+  let id = num(b.id);
+  if (id) db.prepare(`UPDATE exercises SET name=?,muscle_group=?,equipment=?,level=?,video_url=?,instructions=?,place=?,home_alternative_id=?,
+    key_points=?,common_mistakes=? WHERE id=?`).run(...v, id);
+  else id = Number(db.prepare(`INSERT INTO exercises (name,muscle_group,equipment,level,video_url,instructions,place,home_alternative_id,key_points,common_mistakes)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`).run(...v).lastInsertRowid);
+  res.json({ ok: true, id });
 });
 
 api.delete('/exercises/:id', requireAuth, requireTrainer, (req, res) => {
   const used = db.prepare('SELECT 1 FROM routine_exercises WHERE exercise_id=? LIMIT 1').get(num(req.params.id));
   if (used) return bad(res, 'El ejercicio está en uso en una rutina');
+  removeVideoFile(num(req.params.id));
+  db.prepare('UPDATE exercises SET home_alternative_id=NULL WHERE home_alternative_id=?').run(num(req.params.id));
   db.prepare('DELETE FROM exercises WHERE id=?').run(num(req.params.id));
   res.json({ ok: true });
 });
@@ -202,9 +230,12 @@ function routineDetail(id) {
   const r = db.prepare('SELECT * FROM routines WHERE id=?').get(id);
   if (!r) return null;
   r.days = db.prepare('SELECT * FROM routine_days WHERE routine_id=? ORDER BY position').all(id);
-  const items = db.prepare(`SELECT re.*, e.name, e.muscle_group, e.video_url, e.instructions FROM routine_exercises re
+  const items = db.prepare(`SELECT re.*, ${EXERCISE_COLS.replace('e.id, ', '')} FROM routine_exercises re
     JOIN exercises e ON e.id = re.exercise_id WHERE re.routine_day_id=? ORDER BY re.position`);
-  r.days.forEach((d) => { d.exercises = items.all(d.id); });
+  const alt = db.prepare(`SELECT ${EXERCISE_COLS} FROM exercises e WHERE e.id=?`);
+  r.days.forEach((d) => {
+    d.exercises = items.all(d.id).map((e) => ({ ...e, alternative: e.home_alternative_id ? alt.get(e.home_alternative_id) || null : null }));
+  });
   return r;
 }
 
@@ -232,12 +263,12 @@ api.post('/routines', requireAuth, requireTrainer, (req, res) => {
   if (!str(b.name) || !Array.isArray(b.days) || !b.days.length) return bad(res, 'La rutina necesita nombre y al menos un día');
   const id = tx(() => {
     let rid = num(b.id);
-    const v = [str(b.name, 120), str(b.description, 2000), str(b.goal, 30), str(b.level, 30)];
+    const v = [str(b.name, 120), str(b.description, 2000), str(b.goal, 30), str(b.level, 30), place(b.place) || 'ambos'];
     if (rid) {
-      db.prepare('UPDATE routines SET name=?,description=?,goal=?,level=? WHERE id=?').run(...v, rid);
+      db.prepare('UPDATE routines SET name=?,description=?,goal=?,level=?,place=? WHERE id=?').run(...v, rid);
       db.prepare('DELETE FROM routine_days WHERE routine_id=?').run(rid);
     } else {
-      rid = Number(db.prepare('INSERT INTO routines (name,description,goal,level) VALUES (?,?,?,?)').run(...v).lastInsertRowid);
+      rid = Number(db.prepare('INSERT INTO routines (name,description,goal,level,place) VALUES (?,?,?,?,?)').run(...v).lastInsertRowid);
     }
     const insDay = db.prepare('INSERT INTO routine_days (routine_id,position,title) VALUES (?,?,?)');
     const insEx = db.prepare('INSERT INTO routine_exercises (routine_day_id,exercise_id,position,sets,reps,rest_seconds,notes) VALUES (?,?,?,?,?,?,?)');
@@ -406,6 +437,51 @@ api.delete('/photos/:id', requireAuth, (req, res) => {
   if (!p) return bad(res, 'Foto no encontrada', 404);
   db.prepare('DELETE FROM progress_photos WHERE id=?').run(p.id);
   fs.rmSync(path.join(UPLOAD_DIR, path.basename(p.filename)), { force: true });
+  res.json({ ok: true });
+});
+
+/* ---------- Videos de técnica de los ejercicios ---------- */
+
+// Detecta el formato por los primeros bytes: MP4 / MOV (caja "ftyp") o WebM
+function videoType(buf) {
+  if (buf.length < 12) return null;
+  if (buf.subarray(4, 8).toString() === 'ftyp') {
+    return buf.subarray(8, 12).toString() === 'qt  ' ? { mime: 'video/quicktime', ext: '.mov' } : { mime: 'video/mp4', ext: '.mp4' };
+  }
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return { mime: 'video/webm', ext: '.webm' };
+  return null;
+}
+const VIDEO_MB = Number(process.env.VIDEO_MAX_MB) || 80;
+
+function removeVideoFile(exerciseId) {
+  const e = db.prepare('SELECT video_file FROM exercises WHERE id=?').get(exerciseId);
+  if (e?.video_file) fs.rmSync(path.join(UPLOAD_DIR, path.basename(e.video_file)), { force: true });
+}
+
+api.post('/exercises/:id/video', requireAuth, requireTrainer, express.raw({ type: 'video/*', limit: `${VIDEO_MB}mb` }), (req, res) => {
+  const id = num(req.params.id);
+  if (!db.prepare('SELECT 1 FROM exercises WHERE id=?').get(id)) return bad(res, 'Ejercicio inexistente', 404);
+  const buf = Buffer.isBuffer(req.body) ? req.body : null;
+  const type = buf && videoType(buf);
+  if (!type) return bad(res, 'Formato no soportado. Subí un video MP4, MOV o WebM');
+  const filename = 'video-' + crypto.randomUUID() + type.ext;
+  fs.writeFileSync(path.join(UPLOAD_DIR, filename), buf);
+  removeVideoFile(id);
+  db.prepare('UPDATE exercises SET video_file=?, video_mime=? WHERE id=?').run(filename, type.mime, id);
+  res.status(201).json({ ok: true });
+});
+
+// sendFile responde pedidos parciales (Range), necesarios para reproducir y adelantar el video en el celular
+api.get('/exercises/:id/video', requireAuth, requireSubscription, (req, res) => {
+  const e = db.prepare('SELECT video_file, video_mime FROM exercises WHERE id=?').get(num(req.params.id));
+  if (!e?.video_file) return bad(res, 'Este ejercicio no tiene video', 404);
+  res.set({ 'Content-Type': e.video_mime, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+  res.sendFile(path.join(UPLOAD_DIR, path.basename(e.video_file)), (err) => err && !res.headersSent && res.status(404).end());
+});
+
+api.delete('/exercises/:id/video', requireAuth, requireTrainer, (req, res) => {
+  removeVideoFile(num(req.params.id));
+  db.prepare('UPDATE exercises SET video_file=NULL, video_mime=NULL WHERE id=?').run(num(req.params.id));
   res.json({ ok: true });
 });
 

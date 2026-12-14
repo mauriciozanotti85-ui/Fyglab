@@ -9,6 +9,10 @@ let me = { user: null, subscription: null, demo_payments: true };
 
 const GOALS = { bajar_peso: 'Bajar de peso', ganar_musculo: 'Ganar músculo', resistencia: 'Mejorar resistencia', salud: 'Salud y bienestar', rendimiento: 'Rendimiento deportivo' };
 const TIP_CATS = { entrenamiento: 'Entrenamiento', nutricion: 'Nutrición', descanso: 'Descanso', mentalidad: 'Mentalidad' };
+const PLACES = { casa: '🏠 En casa', gimnasio: '🏋️ En el gimnasio', ambos: '🔁 Casa y gimnasio' };
+const EX_PLACES = { ambos: 'Casa o gimnasio', gimnasio: 'Solo gimnasio', casa: 'Solo casa' };
+const EQUIP = { mancuernas: 'Mancuernas', banda: 'Banda elástica', kettlebell: 'Kettlebell', barra_discos: 'Barra y discos', banco: 'Banco',
+  barra_dominadas: 'Barra de dominadas', colchoneta: 'Colchoneta', soga: 'Soga' };
 const money = (n, cur = 'ARS') => new Intl.NumberFormat('es-AR', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n);
 const fdate = (d) => (d ? new Date(d.length === 10 ? d + 'T12:00:00' : d.replace(' ', 'T') + 'Z').toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 const today = () => new Date().toISOString().slice(0, 10);
@@ -39,6 +43,43 @@ function formData(form) {
 // Ejecuta una acción mostrando errores como toast
 const act = (fn) => async (e) => { e?.preventDefault?.(); try { await fn(e); } catch (err) { toast(err.message, true); } };
 const on = (sel, ev, fn) => $$(sel).forEach((el) => el.addEventListener(ev, act(fn)));
+
+// Campos "¿Dónde entrenás?" + elementos disponibles (registro y perfil)
+function placeFields(u = {}) {
+  const eq = u.equipment || [];
+  return `<div class="field"><label>¿Dónde vas a entrenar?</label><div class="seg" role="radiogroup">
+      ${Object.entries(PLACES).map(([k, v]) => `<label class="seg-opt"><input type="radio" name="training_place" value="${k}" ${u.training_place === k ? 'checked' : ''} required><span>${v}</span></label>`).join('')}
+    </div></div>
+    <div class="field equip-field" ${u.training_place === 'gimnasio' ? 'hidden' : ''}><label>¿Qué elementos tenés en casa? <span class="muted">(marcá los que tengas)</span></label>
+      <div class="checks">${Object.entries(EQUIP).map(([k, v]) => `<label class="check"><input type="checkbox" name="equipment" value="${k}" ${eq.includes(k) ? 'checked' : ''}> ${v}</label>`).join('')}</div>
+      <div class="muted small">Si no tenés nada, no pasa nada: tu coach arma la rutina con tu peso corporal.</div></div>`;
+}
+function bindPlaceFields(form) {
+  const sync = () => { const v = $('[name=training_place]:checked', form)?.value; $('.equip-field', form).hidden = v === 'gimnasio'; };
+  $$('[name=training_place]', form).forEach((r) => r.addEventListener('change', sync));
+}
+const placeData = (form) => ({ training_place: $('[name=training_place]:checked', form)?.value || '', equipment: $$('[name=equipment]:checked', form).map((i) => i.value) });
+
+// Para un alumno que entrena en casa, reemplaza los ejercicios de gimnasio por su alternativa (si el coach cargó una)
+function adapt(e) {
+  const u = me.user;
+  if (u?.role === 'student' && u.training_place === 'casa' && e.place === 'gimnasio' && e.alternative) {
+    return { ...e.alternative, sets: e.sets, reps: e.reps, rest_seconds: e.rest_seconds, notes: e.notes, exercise_id: e.alternative.id, swapped_from: e.name };
+  }
+  return e;
+}
+const lines = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Boolean);
+const ytSearch = (name) => `https://www.youtube.com/results?search_query=${encodeURIComponent(name + ' técnica correcta')}`;
+
+// Video del ejercicio: el propio del coach, si no un link (YouTube u otro)
+function exerciseVideo(e) {
+  const id = e.exercise_id ?? e.id;
+  if (e.has_video) return `<video class="ex-video" controls playsinline preload="metadata" src="/api/exercises/${id}/video"></video>`;
+  if (e.video_url) return videoEmbed(e.video_url);
+  return me.user?.role === 'trainer'
+    ? `<div class="no-video small">🎬 Sin video todavía. Subí uno desde <a href="#/ejercicios">Ejercicios</a> (podés filmarlo con el celular).</div>`
+    : `<div class="no-video small">Tu coach todavía no subió el video de este ejercicio. <a href="${ytSearch(e.name)}" target="_blank" rel="noopener">Ver ejemplos en YouTube ↗</a></div>`;
+}
 
 function videoEmbed(url) {
   if (!url) return '';
@@ -165,10 +206,12 @@ route(/^\/registro$/, () => {
       <div class="field"><label>Contraseña (mín. 8 caracteres)</label><input name="password" type="password" minlength="8" required autocomplete="new-password"></div>
       <div class="field"><label>¿Cuál es tu objetivo principal?</label><select name="goal" required>
         ${Object.entries(GOALS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+      ${placeFields()}
       <div class="field"><label>Contale a tu coach qué querés lograr (opcional)</label><textarea name="goal_detail" placeholder="Ej: bajar 8 kg antes del verano, correr 10 km…"></textarea></div>
       <button class="primary" style="width:100%">Crear cuenta</button>
     </form></div>`;
-  on('#f', 'submit', async (e) => { await POST('/auth/register', formData(e.target)); await refreshMe(); location.hash = '#/planes'; });
+  bindPlaceFields($('#f'));
+  on('#f', 'submit', async (e) => { await POST('/auth/register', { ...formData(e.target), ...placeData(e.target) }); await refreshMe(); location.hash = '#/planes'; });
 });
 
 route(/^\/salir$/, async () => { await POST('/auth/logout'); await refreshMe(); location.hash = '#/'; });
@@ -242,7 +285,7 @@ route(/^\/inicio$/, async () => {
         : `<p class="muted">Tu coach todavía no te asignó una rutina. Te avisamos apenas esté lista — mientras tanto podés escribirle en <a href="#/mensajes">Mi coach</a>.</p>`}
       </div>
       <div class="card stack"><h2>Mi objetivo</h2>
-        <div><b>${esc(GOALS[u.goal] || 'Sin definir')}</b></div>
+        <div><b>${esc(GOALS[u.goal] || 'Sin definir')}</b> ${u.training_place ? `<span class="pill">${PLACES[u.training_place]}</span>` : ''}</div>
         ${u.goal_detail ? `<div class="muted">${esc(u.goal_detail)}</div>` : ''}
         ${goalBar || `<div class="muted small">Definí un peso objetivo en tu <a href="#/perfil">perfil</a> y cargá tu peso en <a href="#/progreso">Progreso</a> para ver tu avance.</div>`}
       </div>
@@ -251,34 +294,50 @@ route(/^\/inicio$/, async () => {
     </div>`;
 }, { auth: true, paid: true });
 
-function exerciseBlock(e, extra = '') {
-  return `<div class="ex-item"><div class="row between"><b>${esc(e.name)}</b>${extra}</div>
-    <div class="ex-meta">${e.sets ? `<span class="pill">${e.sets} series</span>` : ''}${e.reps ? `<span class="pill">${esc(e.reps)} reps</span>` : ''}
+function exerciseBlock(e, extra = '', { index, total, open = false } = {}) {
+  const keys = lines(e.key_points), mistakes = lines(e.common_mistakes);
+  const hasVideo = e.has_video || e.video_url;
+  const altHint = me.user?.role === 'student' && me.user.training_place === 'ambos' && e.place === 'gimnasio' && e.alternative;
+  return `<div class="ex-item">
+    <div class="row between"><div>${index ? `<span class="ex-num">${index}/${total}</span> ` : ''}<b>${esc(e.name)}</b>${hasVideo ? ' <span class="pill ok" title="Tiene video">▶ video</span>' : ''}</div>${extra}</div>
+    ${e.swapped_from ? `<div class="swap small">🏠 Versión para casa de <b>${esc(e.swapped_from)}</b></div>` : ''}
+    <div class="ex-meta">${e.sets ? `<span class="pill">${e.sets} series</span>` : ''}${e.reps ? `<span class="pill">${esc(e.reps)}${/\d\s*(s|seg|min)$|pierna$/i.test(e.reps) ? '' : ' reps'}</span>` : ''}
     ${e.rest_seconds ? `<span class="pill">${e.rest_seconds}s descanso</span>` : ''}${e.muscle_group ? `<span class="pill">${esc(e.muscle_group)}</span>` : ''}</div>
     ${e.notes ? `<div class="small" style="margin-top:4px">📝 ${esc(e.notes)}</div>` : ''}
-    ${e.instructions || e.video_url ? `<details><summary>Cómo se hace</summary><p class="muted small">${esc(e.instructions || '')}</p>${videoEmbed(e.video_url)}</details>` : ''}
+    ${altHint ? `<div class="small muted" style="margin-top:4px">🏠 Si hoy entrenás en casa: <b>${esc(e.alternative.name)}</b></div>` : ''}
+    <details class="how" ${open ? 'open' : ''}><summary>${hasVideo ? '🎬 Ver video y técnica' : 'Ver técnica'}</summary>
+      ${exerciseVideo(e)}
+      ${e.instructions ? `<p class="small">${esc(e.instructions)}</p>` : ''}
+      ${keys.length || mistakes.length ? `<div class="tech">
+        ${keys.length ? `<div><div class="tech-h ok-t">✔ Claves</div><ul>${keys.map((k) => `<li>${esc(k)}</li>`).join('')}</ul></div>` : ''}
+        ${mistakes.length ? `<div><div class="tech-h bad-t">✖ Errores comunes</div><ul>${mistakes.map((k) => `<li>${esc(k)}</li>`).join('')}</ul></div>` : ''}
+      </div>` : ''}
+    </details>
   </div>`;
 }
 
 route(/^\/rutina$/, async () => {
   const [r] = await GET('/routines');
   if (!r) { app.innerHTML = `<h1>Mi rutina</h1><div class="card empty">Tu coach todavía no te asignó una rutina.</div>`; return; }
+  const swapped = r.days.some((d) => d.exercises.some((e) => adapt(e).swapped_from));
   app.innerHTML = `<h1>${esc(r.name)}</h1>${r.description ? `<p class="muted">${esc(r.description)}</p>` : ''}
+    ${swapped ? `<p class="pill ok">🏠 Adaptada para entrenar en casa: algunos ejercicios de gimnasio se reemplazaron por su versión para casa.</p>` : ''}
     <div class="grid g2">${r.days.map((d) => `<div class="card"><div class="row between"><h2>${esc(d.title)}</h2>
-      <a class="btn primary sm" href="#/entrenar/${d.id}">Entrenar</a></div>${d.exercises.map((e) => exerciseBlock(e)).join('')}</div>`).join('')}</div>`;
+      <a class="btn primary sm" href="#/entrenar/${d.id}">Entrenar</a></div>${d.exercises.map((e) => exerciseBlock(adapt(e))).join('')}</div>`).join('')}</div>`;
 }, { auth: true, paid: true });
 
 route(/^\/entrenar\/(\d+)$/, async (dayId) => {
   const [r] = await GET('/routines');
-  const d = r?.days.find((x) => x.id === Number(dayId));
-  if (!d) throw new Error('Día de rutina no encontrado');
+  const day = r?.days.find((x) => x.id === Number(dayId));
+  if (!day) throw new Error('Día de rutina no encontrado');
+  const d = { ...day, exercises: day.exercises.map(adapt) };
   // Último peso usado por ejercicio, como referencia
   const logs = await GET('/workouts');
   const lastW = {};
   logs.slice().reverse().forEach((l) => l.items.forEach((i) => { if (i.weight_kg != null) lastW[i.exercise_id] = i.weight_kg; }));
   app.innerHTML = `<a href="#/rutina" class="small">← Volver a la rutina</a><h1 style="margin-top:8px">${esc(d.title)}</h1>
     <form id="f" class="card">
-      ${d.exercises.map((e, i) => `${exerciseBlock(e)}<div class="fields" data-ex="${e.exercise_id}">
+      ${d.exercises.map((e, i) => `${exerciseBlock(e, '', { index: i + 1, total: d.exercises.length })}<div class="fields" data-ex="${e.exercise_id}">
         <div class="field"><label>Series hechas</label><input name="sets_${i}" type="number" min="0" value="${e.sets || ''}"></div>
         <div class="field"><label>Reps</label><input name="reps_${i}" value="${esc(e.reps || '')}"></div>
         <div class="field"><label>Peso (kg)${lastW[e.exercise_id] != null ? ` · último: ${lastW[e.exercise_id]}` : ''}</label><input name="w_${i}" type="number" step="0.5" min="0" value="${lastW[e.exercise_id] ?? ''}"></div>
@@ -424,7 +483,7 @@ route(/^\/perfil$/, async () => {
         <label class="check"><input type="checkbox" name="notify_whatsapp" ${u.notify_whatsapp ? 'checked' : ''}> Acepto recibir avisos por WhatsApp</label>
         <div class="muted small">${isT ? 'Te avisamos cuando un alumno te escribe.' : 'Te recordamos cuándo entrenar, cuándo cargar tu progreso, cuándo vence tu plan y cuando tu coach te escribe.'}</div>
       </fieldset>
-      ${isT ? '' : `<div class="field"><label>¿Qué querés lograr?</label><textarea name="goal_detail">${esc(u.goal_detail || '')}</textarea></div>`}
+      ${isT ? '' : `${placeFields(u)}<div class="field"><label>¿Qué querés lograr?</label><textarea name="goal_detail">${esc(u.goal_detail || '')}</textarea></div>`}
       <div class="field"><label>Nueva contraseña (opcional)</label><input name="new_password" type="password" minlength="8" autocomplete="new-password"></div>
       <button class="primary">Guardar cambios</button>
     </form>
@@ -435,7 +494,11 @@ route(/^\/perfil$/, async () => {
       ${pays.length ? `<div class="table-wrap"><table><tr><th>Fecha</th><th>Plan</th><th>Monto</th><th>Estado</th></tr>${pays.map((p) => `<tr><td>${fdate(p.created_at)}</td><td>${esc(p.plan_name)}</td>
         <td>${money(p.amount, p.currency)}</td><td>${payPill(p.status)}</td></tr>`).join('')}</table></div>` : '<div class="muted small">Sin pagos.</div>'}
     </div>`}</div>`;
-  on('#f', 'submit', async (e) => { await api('PUT', '/me', formData(e.target)); await refreshMe(); toast('Perfil actualizado'); });
+  if (!isT) bindPlaceFields($('#f'));
+  on('#f', 'submit', async (e) => {
+    await api('PUT', '/me', isT ? formData(e.target) : { ...formData(e.target), ...placeData(e.target) });
+    await refreshMe(); toast('Perfil actualizado');
+  });
 }, { auth: true });
 const payPill = (s) => `<span class="pill ${s === 'approved' ? 'ok' : s === 'pending' ? 'warn' : 'bad'}">${{ approved: 'Aprobado', pending: 'Pendiente', rejected: 'Rechazado' }[s]}</span>`;
 
@@ -448,12 +511,17 @@ route(/^\/ejercicios$/, async () => {
   app.innerHTML = `<div class="row between"><h1>Biblioteca de ejercicios</h1>${isT ? '<button class="primary" id="new">+ Nuevo ejercicio</button>' : ''}</div>
     <div id="editor"></div>
     <div class="row" style="margin-bottom:12px"><input id="q" placeholder="Buscar…" style="flex:1;min-width:180px">
-      <select id="g" style="width:auto"><option value="">Todos los grupos</option>${groups.map((g) => `<option>${esc(g)}</option>`).join('')}</select></div>
+      <select id="g" style="width:auto"><option value="">Todos los grupos</option>${groups.map((g) => `<option>${esc(g)}</option>`).join('')}</select>
+      <select id="pl" style="width:auto"><option value="">Casa y gimnasio</option><option value="casa">Se puede en casa</option><option value="gimnasio">Solo gimnasio</option></select>
+      ${isT ? '<select id="vid" style="width:auto"><option value="">Con y sin video</option><option value="no">Sin video</option></select>' : ''}</div>
     <div class="card" id="list"></div>`;
   const draw = () => {
-    const q = $('#q').value.toLowerCase(), g = $('#g').value;
-    const items = list.filter((e) => (!g || e.muscle_group === g) && e.name.toLowerCase().includes(q));
-    $('#list').innerHTML = items.length ? items.map((e) => exerciseBlock(e, `<span class="row"><span class="pill">${esc(e.level || '')}</span><span class="muted small">${esc(e.equipment || '')}</span>
+    const q = $('#q').value.toLowerCase(), g = $('#g').value, pl = $('#pl').value, noVid = $('#vid')?.value === 'no';
+    const items = list.filter((e) => (!g || e.muscle_group === g) && e.name.toLowerCase().includes(q)
+      && (!pl || (pl === 'casa' ? e.place !== 'gimnasio' : e.place === 'gimnasio')) && (!noVid || (!e.has_video && !e.video_url)));
+    $('#list').innerHTML = items.length ? items.map((e) => exerciseBlock({ ...e, alternative: e.alternative_name ? { name: e.alternative_name } : null },
+      `<span class="row"><span class="pill">${esc(e.level || '')}</span><span class="pill">${esc(EX_PLACES[e.place] || '')}</span><span class="muted small">${esc(e.equipment || '')}</span>
+      ${e.alternative_name ? `<span class="muted small">🏠 En casa: ${esc(e.alternative_name)}</span>` : ''}
       ${isT ? `<button class="sm" data-edit="${e.id}">Editar</button><button class="sm danger" data-del="${e.id}">Borrar</button>` : ''}</span>`)).join('') : '<div class="empty">Sin resultados.</div>';
     on('[data-edit]', 'click', (ev) => editor(list.find((x) => x.id === Number(ev.target.dataset.edit))));
     on('[data-del]', 'click', async (ev) => { if (confirm('¿Borrar ejercicio?')) { await api('DELETE', `/exercises/${ev.target.dataset.del}`); toast('Eliminado'); router(); } });
@@ -467,17 +535,65 @@ route(/^\/ejercicios$/, async () => {
         <div class="field"><label>Equipamiento</label><input name="equipment" value="${esc(e.equipment || '')}"></div>
         <div class="field"><label>Nivel</label><select name="level">${['Principiante', 'Intermedio', 'Avanzado'].map((l) => `<option ${e.level === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       </div>
-      <div class="field"><label>Video (link de YouTube u otro)</label><input name="video_url" value="${esc(e.video_url || '')}" placeholder="https://youtu.be/…"></div>
+      <div class="fields">
+        <div class="field"><label>¿Dónde se puede hacer?</label><select name="place">${Object.entries(EX_PLACES).map(([k, v]) => `<option value="${k}" ${(e.place || 'ambos') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div class="field"><label>Alternativa para casa</label><select name="home_alternative_id"><option value="">— Ninguna —</option>
+          ${list.filter((x) => x.id !== e.id && x.place !== 'gimnasio').map((x) => `<option value="${x.id}" ${x.id === e.home_alternative_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+      </div>
+      <fieldset class="notif"><legend>🎬 Video de la técnica</legend>
+        ${e.has_video ? `<video class="ex-video" controls playsinline preload="metadata" src="/api/exercises/${e.id}/video"></video>
+          <div class="row" style="margin:8px 0"><button type="button" class="sm danger" id="delvideo">Quitar video</button></div>` : ''}
+        <div class="field"><label>${e.has_video ? 'Reemplazar por otro video' : 'Subir video'} (MP4, MOV o WebM, hasta 80 MB)</label>
+          <input name="video_file" type="file" accept="video/mp4,video/quicktime,video/webm,video/*"></div>
+        <div class="muted small">Tip: filmalo horizontal con el celular, de costado, 2 o 3 repeticiones lentas, y nombrá en voz alta las claves. Mejor 20–40 segundos.</div>
+        <div class="upload-progress" hidden><div class="progress-bar"><div></div></div><div class="small muted"></div></div>
+        <div class="field" style="margin-top:10px"><label>…o un link (YouTube u otro)</label><input name="video_url" value="${esc(e.video_url || '')}" placeholder="https://youtu.be/…"></div>
+      </fieldset>
       <div class="field"><label>Instrucciones / técnica</label><textarea name="instructions">${esc(e.instructions || '')}</textarea></div>
+      <div class="fields">
+        <div class="field"><label>✔ Claves (una por línea)</label><textarea name="key_points">${esc(e.key_points || '')}</textarea></div>
+        <div class="field"><label>✖ Errores comunes (uno por línea)</label><textarea name="common_mistakes">${esc(e.common_mistakes || '')}</textarea></div>
+      </div>
       <div class="row"><button class="primary">Guardar</button><button type="button" id="cancel">Cancelar</button></div></form>`;
-    on('#ef', 'submit', async (ev) => { await POST('/exercises', formData(ev.target)); toast('Ejercicio guardado'); router(); });
+    on('#ef', 'submit', async (ev) => {
+      const f = ev.target, file = f.video_file.files[0], btn = $('button.primary', f);
+      const data = formData(f); delete data.video_file;
+      btn.disabled = true;
+      try {
+        const r = await POST('/exercises', data);
+        if (file) await uploadVideo(r.id, file, $('.upload-progress', f));
+        toast('Ejercicio guardado'); router();
+      } finally { btn.disabled = false; }
+    });
+    on('#delvideo', 'click', async () => { if (confirm('¿Quitar el video de este ejercicio?')) { await api('DELETE', `/exercises/${e.id}/video`); toast('Video quitado'); router(); } });
     on('#cancel', 'click', () => { $('#editor').innerHTML = ''; });
     $('#editor').scrollIntoView({ behavior: 'smooth' });
   };
-  $('#q').addEventListener('input', draw); $('#g').addEventListener('change', draw);
+  $('#q').addEventListener('input', draw); $('#g').addEventListener('change', draw); $('#pl').addEventListener('change', draw);
+  $('#vid')?.addEventListener('change', draw);
   if (isT) on('#new', 'click', () => editor());
   draw();
 }, { auth: true, paid: true });
+
+// Sube el video mostrando el avance (los videos del celular pueden pesar varios MB)
+function uploadVideo(id, file, box) {
+  const maxMb = 80;
+  if (file.size > maxMb * 1024 * 1024) return Promise.reject(new Error(`El video pesa ${(file.size / 1048576).toFixed(0)} MB; el máximo es ${maxMb} MB. Probá grabarlo más corto o en 1080p.`));
+  box.hidden = false;
+  const bar = $('.progress-bar > div', box), label = $('.small', box);
+  return new Promise((ok, fail) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', `/api/exercises/${id}/video`);
+    x.setRequestHeader('Content-Type', file.type && file.type.startsWith('video/') ? file.type : 'video/mp4');
+    x.upload.onprogress = (ev) => { if (ev.lengthComputable) { const pct = Math.round((ev.loaded / ev.total) * 100); bar.style.width = pct + '%'; label.textContent = `Subiendo video… ${pct}%`; } };
+    x.onload = () => {
+      let body = {}; try { body = JSON.parse(x.responseText); } catch { /* sin cuerpo */ }
+      x.status < 300 ? ok(body) : fail(new Error(body.error || (x.status === 413 ? 'El video es demasiado pesado' : 'No se pudo subir el video')));
+    };
+    x.onerror = () => fail(new Error('Se cortó la conexión mientras se subía el video'));
+    x.send(file);
+  });
+}
 
 route(/^\/consejos$/, async () => {
   const tips = await GET('/tips');
@@ -522,10 +638,10 @@ route(/^\/alumnos$/, async () => {
   const draw = () => {
     const q = $('#q').value.toLowerCase();
     const rows = list.filter((s) => (s.name + s.email).toLowerCase().includes(q));
-    $('#t').innerHTML = `<tr><th>Alumno</th><th>Objetivo</th><th>Suscripción</th><th>Rutina</th><th>Último entreno</th><th>Peso</th></tr>` +
+    $('#t').innerHTML = `<tr><th>Alumno</th><th>Objetivo</th><th>Entrena</th><th>Suscripción</th><th>Rutina</th><th>Último entreno</th><th>Peso</th></tr>` +
       (rows.map((s) => `<tr class="click" data-id="${s.id}"><td><b>${esc(s.name)}</b>${s.unread ? `<span class="badge">${s.unread}</span>` : ''}<div class="muted small">${esc(s.email)}</div></td>
-        <td>${esc(GOALS[s.goal] || '—')}</td><td>${subPill(s.expires_at)}</td><td>${esc(s.routine_name || '—')}</td><td>${fdate(s.last_workout)}</td><td>${s.last_weight ?? '—'}</td></tr>`).join('')
-        || '<tr><td colspan="6" class="empty">No hay alumnos todavía. Compartí el link de la app para que se registren.</td></tr>');
+        <td>${esc(GOALS[s.goal] || '—')}</td><td class="small">${PLACES[s.training_place] || '—'}</td><td>${subPill(s.expires_at)}</td><td>${esc(s.routine_name || '—')}</td><td>${fdate(s.last_workout)}</td><td>${s.last_weight ?? '—'}</td></tr>`).join('')
+        || '<tr><td colspan="7" class="empty">No hay alumnos todavía. Compartí el link de la app para que se registren.</td></tr>');
     $$('tr[data-id]').forEach((tr) => tr.addEventListener('click', () => (location.hash = `#/alumnos/${tr.dataset.id}`)));
   };
   $('#q').addEventListener('input', draw); draw();
@@ -540,12 +656,17 @@ route(/^\/alumnos\/(\d+)(?:\/(\w+))?$/, async (id, tab = 'resumen') => {
     body = `<div class="grid g2">
       <div class="card stack"><h2>Objetivo</h2><div><b>${esc(GOALS[s.goal] || 'Sin definir')}</b></div>
         <div class="muted">${esc(s.goal_detail || 'Sin detalle')}</div>
+        <div><span class="pill">${PLACES[s.training_place] || 'Lugar sin definir'}</span></div>
+        ${s.training_place !== 'gimnasio' ? `<div class="small">Elementos en casa: ${s.equipment.length ? s.equipment.map((k) => esc(EQUIP[k] || k)).join(', ') : '<span class="muted">ninguno (peso corporal)</span>'}</div>` : ''}
         <div class="small muted">Peso objetivo: ${s.target_weight_kg ?? '—'} · Altura: ${s.height_cm ?? '—'} cm · Nac.: ${fdate(s.birthdate)} · Tel: ${esc(s.phone || '—')}</div>
         <div class="small muted">Alta: ${fdate(s.created_at)}</div></div>
       <div class="card stack"><h2>Rutina asignada</h2>
         <div>${s.assignment ? `<b>${esc(s.assignment.name)}</b> <span class="muted small">desde ${fdate(s.assignment.start_date)}</span>` : '<span class="muted">Sin rutina</span>'}</div>
-        <form id="assign" class="row"><select name="routine" style="flex:1">${routines.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select>
+        ${s.training_place === 'casa' && s.assignment?.place === 'gimnasio' ? '<div class="small warn-t">⚠ Entrena en casa y la rutina es de gimnasio: los ejercicios con alternativa se adaptan solos; revisá los que no tienen.</div>' : ''}
+        <form id="assign" class="row"><select name="routine" style="flex:1">${routines.map((r) => `<option value="${r.id}">${esc(r.name)} · ${esc(EX_PLACES[r.place] || '')}${
+          s.training_place && r.place === s.training_place ? ' ★' : ''}</option>`).join('')}</select>
           <button class="primary">${s.assignment ? 'Cambiar' : 'Asignar'}</button></form>
+        ${s.training_place ? '<div class="muted small">★ recomendada para dónde entrena</div>' : ''}
         <a class="small" href="#/rutinas/nueva">+ Crear una rutina nueva</a></div>
       <div class="card stack"><h2>Suscripción</h2>
         <div>${s.subscription ? `Plan <b>${esc(s.subscription.plan_name)}</b> ${subPill(s.subscription.expires_at)}` : subPill(null)}</div>
@@ -570,7 +691,7 @@ route(/^\/rutinas$/, async () => {
   const list = await GET('/routines');
   app.innerHTML = `<div class="row between"><h1>Rutinas</h1><a class="btn primary" href="#/rutinas/nueva">+ Nueva rutina</a></div>
     <div class="grid g3">${list.map((r) => `<div class="card stack"><h3>${esc(r.name)}</h3><div class="muted small">${esc(r.description || '')}</div>
-      <div class="ex-meta"><span class="pill">${r.days} días</span><span class="pill">${r.students} alumno${r.students === 1 ? '' : 's'}</span>${r.level ? `<span class="pill">${esc(r.level)}</span>` : ''}
+      <div class="ex-meta"><span class="pill">${r.days} días</span><span class="pill">${esc(EX_PLACES[r.place] || '')}</span><span class="pill">${r.students} alumno${r.students === 1 ? '' : 's'}</span>${r.level ? `<span class="pill">${esc(r.level)}</span>` : ''}
       ${r.goal ? `<span class="pill">${esc(GOALS[r.goal] || r.goal)}</span>` : ''}</div>
       <div class="row"><a class="btn sm" href="#/rutinas/${r.id}">Editar</a><a class="btn sm" href="#/rutinas/copiar-${r.id}">Duplicar</a><button class="sm danger" data-del="${r.id}">Borrar</button></div></div>`).join('')
       || '<div class="card empty">Todavía no creaste rutinas.</div>'}</div>`;
@@ -579,16 +700,16 @@ route(/^\/rutinas$/, async () => {
 
 route(/^\/rutinas\/(nueva|copiar-\d+|\d+)$/, async (key) => {
   const exercises = await GET('/exercises');
-  let model = { name: '', description: '', goal: '', level: 'Principiante', days: [{ title: 'Día 1', exercises: [{}] }] };
+  let model = { name: '', description: '', goal: '', level: 'Principiante', place: 'ambos', days: [{ title: 'Día 1', exercises: [{}] }] };
   if (key !== 'nueva') {
     const src = await GET(`/routines/${key.replace('copiar-', '')}`);
     model = { ...src, days: src.days.map((d) => ({ title: d.title, exercises: d.exercises.map((e) => ({ ...e })) })) };
     if (key.startsWith('copiar-')) { delete model.id; model.name += ' (copia)'; }
   }
-  const exOpts = (sel) => `<option value="">— Elegí ejercicio —</option>` + exercises.map((e) => `<option value="${e.id}" ${e.id === Number(sel) ? 'selected' : ''}>${esc(e.name)} (${esc(e.muscle_group || '')})</option>`).join('');
+  const exOpts = (sel) => `<option value="">— Elegí ejercicio —</option>` + exercises.map((e) => `<option value="${e.id}" ${e.id === Number(sel) ? 'selected' : ''}>${esc(e.name)} (${esc(e.muscle_group || '')})${e.place === 'gimnasio' ? (e.alternative_name ? ' · gimnasio, en casa: ' + esc(e.alternative_name) : ' · solo gimnasio') : ''}${e.has_video || e.video_url ? ' ▶' : ''}</option>`).join('');
   const read = () => {
     const f = $('#rf').elements;
-    model.name = f.name.value; model.description = f.description.value; model.goal = f.goal.value; model.level = f.level.value;
+    model.name = f.name.value; model.description = f.description.value; model.goal = f.goal.value; model.level = f.level.value; model.place = f.place.value;
     model.days = $$('.day-block').map((db) => ({
       title: $('[data-k=title]', db).value,
       exercises: $$('.ex-row', db).map((r) => Object.fromEntries($$('[data-k]', r).map((i) => [i.dataset.k, i.value]))),
@@ -599,7 +720,8 @@ route(/^\/rutinas\/(nueva|copiar-\d+|\d+)$/, async (key) => {
       <form id="rf" class="card">
         <div class="fields"><div class="field"><label>Nombre</label><input name="name" required value="${esc(model.name)}"></div>
           <div class="field"><label>Objetivo</label><select name="goal"><option value="">General</option>${Object.entries(GOALS).map(([k, v]) => `<option value="${k}" ${model.goal === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-          <div class="field"><label>Nivel</label><select name="level">${['Principiante', 'Intermedio', 'Avanzado'].map((l) => `<option ${model.level === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+          <div class="field"><label>Nivel</label><select name="level">${['Principiante', 'Intermedio', 'Avanzado'].map((l) => `<option ${model.level === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div class="field"><label>Para entrenar en</label><select name="place">${Object.entries(EX_PLACES).map(([k, v]) => `<option value="${k}" ${(model.place || 'ambos') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
         <div class="field"><label>Descripción / indicaciones generales</label><textarea name="description">${esc(model.description || '')}</textarea></div>
         ${model.days.map((d, di) => `<div class="day-block" data-day="${di}">
           <div class="row" style="margin-bottom:8px"><input data-k="title" value="${esc(d.title)}" style="flex:1;font-weight:700">

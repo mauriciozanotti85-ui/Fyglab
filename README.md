@@ -7,18 +7,21 @@ App web paga para que un entrenador físico guíe a sus alumnos suscriptos: ruti
 **Alumno**
 1. Se registra y elige su objetivo (bajar de peso, ganar músculo, resistencia, salud o rendimiento).
 2. Paga un plan (Mensual / Trimestral / Anual) con Mercado Pago. Sin suscripción vigente no ve el contenido.
-3. Ve su rutina por días, con series, reps, descansos, técnica y video de cada ejercicio.
-4. Registra cada entrenamiento (pesos, reps, esfuerzo, sensaciones); la app le sugiere el día que le toca y recuerda el último peso usado.
-5. Carga peso y medidas y ve gráficos y el % de avance hacia su peso objetivo.
-6. Sube fotos de progreso (frente, perfil, espalda) y ve la comparación "Antes / Ahora". Solo él y su coach pueden verlas.
-7. Lee los consejos del coach y le escribe por chat.
-8. Recibe recordatorios por email y/o WhatsApp (los activa desde su perfil).
+3. Indica si entrena en casa, en el gimnasio o en ambos, y qué elementos tiene en casa. Si entrena en casa, los ejercicios de gimnasio de su rutina se reemplazan solos por su alternativa para casa.
+4. Ve su rutina por días, con series, reps, descansos y, en cada ejercicio, el video del coach, las claves de técnica y los errores comunes.
+5. Registra cada entrenamiento (pesos, reps, esfuerzo, sensaciones); la app le sugiere el día que le toca y recuerda el último peso usado.
+6. Carga peso y medidas y ve gráficos y el % de avance hacia su peso objetivo.
+7. Sube fotos de progreso (frente, perfil, espalda) y ve la comparación "Antes / Ahora". Solo él y su coach pueden verlas.
+8. Lee los consejos del coach y le escribe por chat.
+9. Recibe recordatorios por email y/o WhatsApp (los activa desde su perfil).
 
 **Entrenador**
 - Panel: alumnos activos, ingresos del mes, entrenamientos de la semana, mensajes sin leer, suscripciones que vencen en 7 días y alumnos que dejaron de entrenar.
 - Ficha de cada alumno: objetivo, rutina asignada, progreso, historial y chat.
 - Editor de rutinas por días (crear, editar, duplicar, asignar).
-- Biblioteca de ejercicios (con link de YouTube), consejos, planes y precios.
+- Biblioteca de ejercicios: sube sus propios videos de técnica filmados con el celular (MP4/MOV/WebM, hasta 80 MB; se cambia con `VIDEO_MAX_MB`) o pega un link de YouTube; carga claves y errores comunes; marca si se hace en casa o solo en gimnasio y elige la alternativa para casa.
+- Rutinas marcadas para casa, gimnasio o ambos; al asignarlas ve dónde entrena el alumno y qué elementos tiene.
+- Consejos, planes y precios.
 - Registro de pagos manuales (efectivo / transferencia).
 - Recordatorios automáticos configurables, con historial de todo lo enviado.
 

@@ -191,6 +191,17 @@ function addColumn(table, column, def) {
 }
 addColumn('users', 'notify_email', 'INTEGER NOT NULL DEFAULT 1');
 addColumn('users', 'notify_whatsapp', 'INTEGER NOT NULL DEFAULT 0');
+// Dónde entrena el alumno y con qué elementos cuenta
+addColumn('users', 'training_place', 'TEXT');          // casa | gimnasio | ambos
+addColumn('users', 'equipment', 'TEXT');               // JSON: ["mancuernas","banda", ...]
+// Ejercicios: lugar, alternativa para casa, claves de técnica y video propio del entrenador
+addColumn('exercises', 'place', 'TEXT');               // casa | gimnasio | ambos
+addColumn('exercises', 'home_alternative_id', 'INTEGER REFERENCES exercises(id) ON DELETE SET NULL');
+addColumn('exercises', 'key_points', 'TEXT');
+addColumn('exercises', 'common_mistakes', 'TEXT');
+addColumn('exercises', 'video_file', 'TEXT');
+addColumn('exercises', 'video_mime', 'TEXT');
+addColumn('routines', 'place', 'TEXT');                // casa | gimnasio | ambos
 
 const DEFAULT_SETTINGS = {
   reminders_enabled: '1',

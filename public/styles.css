@@ -120,3 +120,24 @@ div.danger { color: var(--danger); }
 /* Acceso rápido en la versión de demostración */
 .demo-box { margin-top: 16px; padding: 12px; border: 1px dashed var(--accent); border-radius: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .demo-box > b, .demo-box > div { flex-basis: 100%; }
+
+/* Lugar de entrenamiento */
+.seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.seg-opt { margin: 0; cursor: pointer; }
+.seg-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.seg-opt span { display: block; text-align: center; padding: 10px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); font-size: .92rem; }
+.seg-opt input:checked + span { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); font-weight: 700; }
+.seg-opt input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 12px; }
+
+/* Ejercicios: número, video y técnica */
+.ex-num { display: inline-block; min-width: 34px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: .78rem; font-weight: 800; text-align: center; }
+.swap { margin-top: 4px; padding: 4px 10px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 14%, transparent); display: inline-block; }
+details.how summary { font-weight: 600; padding: 4px 0; }
+.ex-video { width: 100%; max-height: 70vh; border-radius: 10px; background: #000; margin-top: 8px; display: block; }
+.no-video { margin-top: 8px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); }
+.tech { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 8px; }
+.tech ul { margin: 4px 0 0; padding-left: 18px; font-size: .9rem; }
+.tech-h { font-weight: 700; font-size: .85rem; }
+.ok-t { color: var(--ok); } .bad-t { color: var(--danger); } .warn-t { color: var(--warn); }
+.upload-progress { margin-top: 10px; }

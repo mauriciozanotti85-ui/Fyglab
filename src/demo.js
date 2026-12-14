@@ -13,6 +13,12 @@ const day = (offset) => new Date(Date.now() + offset * 864e5).toISOString().slic
 const ts = (offset, hour = 12) => `${day(offset)} ${String(hour).padStart(2, '0')}:00:00`;
 
 function seedDemo() {
+  // Demos creadas con versiones anteriores: completa dónde entrena cada alumno de ejemplo
+  const setPlace = db.prepare('UPDATE users SET training_place=?, equipment=? WHERE email=? AND training_place IS NULL');
+  setPlace.run('casa', JSON.stringify(['mancuernas', 'banda', 'colchoneta']), 'laura@demo.fyglab');
+  setPlace.run('gimnasio', '[]', 'martin@demo.fyglab');
+  setPlace.run('casa', JSON.stringify(['soga']), 'sofia@demo.fyglab');
+
   if (db.prepare(`SELECT COUNT(*) c FROM users WHERE role='student'`).get().c > 0) return;
 
   tx(() => {
@@ -21,9 +27,9 @@ function seedDemo() {
     const plan = (name) => db.prepare('SELECT * FROM plans WHERE name=?').get(name);
     const ex = (name) => db.prepare('SELECT id FROM exercises WHERE name=?').get(name).id;
 
-    const addUser = (u) => Number(db.prepare(`INSERT INTO users (name,email,password_hash,role,goal,goal_detail,target_weight_kg,height_cm,birthdate,phone,notify_email,notify_whatsapp,created_at)
-      VALUES (?,?,?, 'student', ?,?,?,?,?,?,?,?,?)`).run(u.name, u.email, hash, u.goal, u.detail, u.target ?? null, u.height ?? null, u.birth ?? null, u.phone ?? null,
-      1, u.wa ? 1 : 0, ts(u.since)).lastInsertRowid);
+    const addUser = (u) => Number(db.prepare(`INSERT INTO users (name,email,password_hash,role,goal,goal_detail,target_weight_kg,height_cm,birthdate,phone,notify_email,notify_whatsapp,created_at,training_place,equipment)
+      VALUES (?,?,?, 'student', ?,?,?,?,?,?,?,?,?,?,?)`).run(u.name, u.email, hash, u.goal, u.detail, u.target ?? null, u.height ?? null, u.birth ?? null, u.phone ?? null,
+      1, u.wa ? 1 : 0, ts(u.since), u.place || null, JSON.stringify(u.equipment || [])).lastInsertRowid);
 
     const subscribe = (uid, p, startOffset) => {
       const subId = Number(db.prepare(`INSERT INTO subscriptions (user_id,plan_id,status,starts_at,expires_at,created_at) VALUES (?,?, 'active', ?, ?, ?)`)
@@ -69,7 +75,7 @@ function seedDemo() {
 
     // Laura: bajar de peso, constante, plan trimestral
     const laura = addUser({ name: 'Laura Gómez', email: 'laura@demo.fyglab', goal: 'bajar_peso', detail: 'Quiero bajar 8 kg antes del verano y sentirme con más energía.',
-      target: 62, height: 165, birth: '1992-04-18', phone: '5491155551234', wa: true, since: -56 });
+      target: 62, height: 165, birth: '1992-04-18', phone: '5491155551234', wa: true, since: -56, place: 'casa', equipment: ['mancuernas', 'banda', 'colchoneta'] });
     subscribe(laura, plan('Trimestral'), -55);
     // Renovó anticipadamente hace un rato: suma 90 días y muestra ingresos del mes en el panel
     const tri = plan('Trimestral');
@@ -88,7 +94,7 @@ function seedDemo() {
 
     // Martín: ganar músculo, plan por vencer y sin entrenar hace 9 días (aparece en las alertas del panel)
     const martin = addUser({ name: 'Martín Sosa', email: 'martin@demo.fyglab', goal: 'ganar_musculo', detail: 'Ganar masa muscular y llegar a 10 dominadas seguidas.',
-      target: 78, height: 178, birth: '1998-09-02', since: -28 });
+      target: 78, height: 178, birth: '1998-09-02', since: -28, place: 'gimnasio' });
     subscribe(martin, plan('Mensual'), -27);
     assign(rid, martin, -26);
     logWorkouts(martin, rid, [-26, -25, -23, -22, -19, -18, -16, -15, -12, -9], 20);
@@ -96,7 +102,7 @@ function seedDemo() {
     msg.run(martin, martin, 'Coach, esta semana se me complica por el trabajo, retomo el lunes.', ts(-8, 20), null);
 
     // Sofía: se registró pero todavía no pagó
-    addUser({ name: 'Sofía Ruiz', email: 'sofia@demo.fyglab', goal: 'resistencia', detail: 'Correr mis primeros 10 km.', since: -1 });
+    addUser({ name: 'Sofía Ruiz', email: 'sofia@demo.fyglab', goal: 'resistencia', detail: 'Correr mis primeros 10 km.', since: -1, place: 'casa', equipment: ['soga'] });
   });
   console.log('Datos de demostración cargados.');
 }
